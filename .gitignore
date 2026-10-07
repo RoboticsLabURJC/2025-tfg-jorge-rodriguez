@@ -10,3 +10,13 @@ vendor
 carla_tests/get_data_manual_steeringwheel.py
 /carla_tests/weigths
 /pytorch_files/new_pilot_net.ipynb
+/pytorch_files/*.pth
+/pytorch_files/*.json
+/pytorch_files/fatsvit_results
+/pytorch_files/Fastvit_pth/*.pth
+/carla_tests/fastvit_imitiation.py
+/carla_tests/fastvit_imitiation.py
+/carla_tests/pilot_common.py
+/carla_tests/fastvit_imitiation.py
+/pytorch_files/fastvit_training.ipynb
+/pytorch_files/shap_fastvit.py
