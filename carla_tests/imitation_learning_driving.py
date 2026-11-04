@@ -76,7 +76,7 @@ preprocess = T.Compose([
 
 latest_frame = None
 
-TARGET_DISTANCE = 120.0
+TARGET_DISTANCE = 200.0
 PRINT_STEP = 10.0
 
 total_distance = 0.0

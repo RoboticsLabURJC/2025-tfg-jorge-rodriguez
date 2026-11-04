@@ -20,3 +20,4 @@ carla_tests/get_data_manual_steeringwheel.py
 /carla_tests/fastvit_imitiation.py
 /pytorch_files/fastvit_training.ipynb
 /pytorch_files/shap_fastvit.py
+/pytorch_files/shap_worst_results

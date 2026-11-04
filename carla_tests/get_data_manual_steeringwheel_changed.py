@@ -1106,7 +1106,7 @@ def game_loop(args):
                     writer_output.writerow([
                         str(iteration) + '.png',
                         label,
-                        controller._control.throttle * controller._control.gear,
+                        current_control.throttle,
                         current_control.steer
                     ])
 
