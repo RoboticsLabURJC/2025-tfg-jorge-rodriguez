@@ -1,6 +1,9 @@
+import csv
 import glob
 import os
+import queue
 import sys
+import threading
 
 try:
     sys.path.append(glob.glob('/home/jrguezg/carla/PythonAPI/carla/dist/carla-*%d.%d-%s.egg' % (
@@ -60,12 +63,12 @@ class PilotNet(nn.Module):
 device = torch.device("cpu")
 
 model = PilotNet().to(device)
-model.load_state_dict(torch.load("../pytorch_files/TOWN01_1WEATHERS_ST_NO_CROP.pth", map_location=device))
+model.load_state_dict(torch.load("../pytorch_files/TOWN01_3WEATHERS_ST_PILOTNET_045_25.pth", map_location=device))
 # model.load_state_dict(torch.load("../pytorch_files/TOWN01_1WEATHERS_ST_045.pth", map_location=device))
 # model.load_state_dict(torch.load("../pytorch_files/TOWN01_2WEATHERS_ST.pth", map_location=device))
 model.eval()
 
-CROP_PCT = 0.00
+CROP_PCT = 0.45
 
 preprocess = T.Compose([
     T.Resize((66, 200)),
@@ -76,14 +79,84 @@ preprocess = T.Compose([
 
 latest_frame = None
 
-TARGET_DISTANCE = 200.0
-PRINT_STEP = 10.0
+RECORD_DIR = "_out"
 
-total_distance = 0.0
-last_location = None
-last_printed_step = 0
-stopped = False
-spawn_time = None
+
+class Recorder:
+    """Saves camera images + steer/throttle while active. Toggled with SPACE.
+
+    record() is called from the camera thread and toggle() from the main one,
+    so both use a lock. PNGs are written by a separate thread so saving them
+    doesn't slow down driving.
+    """
+
+    def __init__(self, root):
+        self.root = root
+        self.active = False
+        self.session_dir = None
+        self.csv_file = None
+        self.csv_writer = None
+        self.count = 0
+        self.lock = threading.Lock()
+        self.queue = queue.Queue()
+        threading.Thread(target=self._write_images, daemon=True).start()
+
+    def toggle(self):
+        with self.lock:
+            if self.active:
+                self.active = False
+                print(f"[REC] Stopped. {self.count} frames recorded in {self.session_dir}")
+                return
+            if self.csv_file is None:
+                self._open_session()
+            self.active = True
+            print(f"[REC] Recording to {self.session_dir}")
+
+    def _open_session(self):
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        self.session_dir = os.path.join(self.root, f"pilotnet_{stamp}")
+        os.makedirs(os.path.join(self.session_dir, "images"), exist_ok=True)
+        self.csv_file = open(os.path.join(self.session_dir, "labels.csv"), "w", newline="")
+        self.csv_writer = csv.writer(self.csv_file)
+        self.csv_writer.writerow(["frame", "image", "steering", "throttle"])
+
+    def record(self, frame, pil_image, steer, throttle):
+        with self.lock:
+            if not self.active:
+                return
+            # CARLA limits the controls to these ranges, so save what the car really gets
+            steer = min(max(steer, -1.0), 1.0)
+            throttle = min(max(throttle, 0.0), 1.0)
+            name = f"{frame:06d}.png"
+            self.queue.put((os.path.join(self.session_dir, "images", name), pil_image))
+            self.csv_writer.writerow([frame, name, f"{steer:.6f}", f"{throttle:.6f}"])
+            self.csv_file.flush()
+            self.count += 1
+
+    def _write_images(self):
+        while True:
+            path, pil_image = self.queue.get()
+            try:
+                pil_image.save(path, compress_level=1)  # lossless, faster to write
+            except OSError as e:
+                print(f"[REC] Could not save {path}: {e}")
+            finally:
+                self.queue.task_done()
+
+    def close(self):
+        with self.lock:
+            self.active = False
+        if self.queue.unfinished_tasks:
+            print(f"[REC] Saving the last {self.queue.unfinished_tasks} images, please wait...")
+        self.queue.join()  # wait until every image is on disk
+        if self.csv_file is not None:
+            self.csv_file.close()
+            print(f"[REC] {self.count} frames recorded in {self.session_dir}")
+
+
+recorder = Recorder(RECORD_DIR)
+
+stopped = False  # set on exit so the camera callback stops driving
 
 def predict_steering(image: Image.Image):
 
@@ -123,35 +196,15 @@ def camera_callback(image, vehicle):
     control.throttle = throttle_value
     control.steer = steer_value
     vehicle.apply_control(control)
+    recorder.record(image.frame, pil_image, steer_value, throttle_value)
 
     latest_frame = pil_image
 
-def update_distance_tracking(vehicle):
-    global total_distance, last_location, last_printed_step, stopped
-
-    current_location = vehicle.get_location()
-
-    if last_location is not None:
-        total_distance += current_location.distance(last_location)
-
-    last_location = current_location
-
-    # Print every time we cross a new multiple of PRINT_STEP
-    current_step = int(total_distance // PRINT_STEP)
-    if current_step > last_printed_step:
-        last_printed_step = current_step
-        print(f"Car has moved {current_step * int(PRINT_STEP)} meters")
-
-    # Stop the vehicle once it reaches the target distance
-    if not stopped and total_distance >= TARGET_DISTANCE:
-        stopped = True
-        vehicle.apply_control(carla.VehicleControl(throttle=0.0, steer=0.0, brake=1.0))
-        elapsed = time.time() - spawn_time if spawn_time is not None else 0.0
-        print(f"Target distance of {TARGET_DISTANCE} meters reached ({total_distance:.2f} m). Car stopped.")
-        print(f"Time elapsed from spawn to reaching the target distance: {elapsed:.2f} seconds")
-
 def main_fun():
-    global vehicle, spawn_time
+    global vehicle, stopped
+
+    vehicle = None
+    camera = None
 
     pygame.init()
     display_size = (800, 600)
@@ -170,59 +223,71 @@ def main_fun():
     bp = world.get_blueprint_library().filter('vehicle.mercedes.coupe_2020')[0]
     spawn_points = world.get_map().get_spawn_points()
 
-    spawn_location = carla.Transform(
-        carla.Location(x=174.660187, y=187.441437, z=0.5),
-        carla.Rotation(pitch=0.0, yaw=180.0, roll=0.0)
-    )
-    vehicle = world.spawn_actor(bp, spawn_location)
-    spawn_time = time.time()
-
-    spectator = world.get_spectator()
-    transform = spectator.get_transform()
-    location = transform.location
-
-    print(location)
-
-    blueprint_library = world.get_blueprint_library()
-    camera_bp = blueprint_library.find("sensor.camera.rgb")
-    camera_bp.set_attribute("image_size_x", "800")
-    camera_bp.set_attribute("image_size_y", "600")
-    camera_bp.set_attribute("fov", "90")
-
-    camera_transform = carla.Transform(
-        carla.Location(x=1.5, z=2.4)
-    )
-
-    camera = world.spawn_actor(camera_bp, camera_transform, attach_to=vehicle)
-    camera.listen(lambda image: camera_callback(image, vehicle))
+    random.shuffle(spawn_points)
 
     try:
+        # Random spawn point; if it is blocked, try the next one
+        for spawn_point in spawn_points:
+            vehicle = world.try_spawn_actor(bp, spawn_point)
+            if vehicle is not None:
+                break
+        if vehicle is None:
+            raise RuntimeError("Could not spawn the car: all spawn points are blocked")
+
+        spectator = world.get_spectator()
+        transform = spectator.get_transform()
+        location = transform.location
+
+        print(location)
+
+        blueprint_library = world.get_blueprint_library()
+        camera_bp = blueprint_library.find("sensor.camera.rgb")
+        camera_bp.set_attribute("image_size_x", "800")
+        camera_bp.set_attribute("image_size_y", "600")
+        camera_bp.set_attribute("fov", "90")
+
+        camera_transform = carla.Transform(
+            carla.Location(x=1.5, z=2.4)
+        )
+
+        camera = world.spawn_actor(camera_bp, camera_transform, attach_to=vehicle)
+        camera.listen(lambda image: camera_callback(image, vehicle))
+
         while True:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     raise KeyboardInterrupt()
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_SPACE:
+                    recorder.toggle()
                 
             if latest_frame is not None:
                 img = latest_frame.convert("RGB")
                 raw_str = latest_frame.tobytes()
                 pg_image = pygame.image.fromstring(raw_str, img.size, "RGB")
                 display.blit(pg_image, (0,0))
+                if recorder.active:
+                    pygame.draw.circle(display, (255, 0, 0), (20, 20), 8)  # REC indicator
                 pygame.display.flip()
 
-            update_distance_tracking(vehicle)
-
             world.tick()
-            if total_distance >= TARGET_DISTANCE:
-                break
 
     except KeyboardInterrupt:
         print("CTRL+C PRESSED - GOODBYE!")
 
     finally:
-        camera.stop()
-        camera.destroy()
-        vehicle.destroy()
-        pygame.quit()
+        # Remove the car first: saving the pending images can take a while
+        stopped = True  # the camera callback stops sending controls
+        try:
+            if camera is not None:
+                camera.stop()
+                camera.destroy()
+        finally:
+            try:
+                if vehicle is not None:
+                    vehicle.destroy()
+            finally:
+                pygame.quit()
+                recorder.close()
         
 
 if __name__ == '__main__':
