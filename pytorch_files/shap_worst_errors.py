@@ -36,8 +36,8 @@ SEED = 123
 # Optional per-model keys: "test_folders", "use_split" (override the globals
 # below, useful when a model was trained on different datasets).
 MODELS = [
-    {"path": HERE / "Fastvit_pth/TOWN01_2WEATHERS_ST_FASTVIT_045_DIVIDED.pth", "crop_pct": 0.45},
-    {"path": HERE / "Fastvit_pth/TOWN01_2WEATHERS_ST_FASTVIT_NO_CROP_DIVIDED.pth", "crop_pct": 0.00},
+    {"path": HERE / "fastvit/TOWN01_2WEATHERS_ST_FASTVIT_045_DIVIDED/TOWN01_2WEATHERS_ST_FASTVIT_045_DIVIDED.pth", "crop_pct": 0.45},
+    {"path": HERE / "fastvit/TOWN01_2WEATHERS_ST_FASTVIT_NO_CROP_DIVIDED/TOWN01_2WEATHERS_ST_FASTVIT_NO_CROP_DIVIDED.pth", "crop_pct": 0.00},
 ]
 
 DATASET_ROOT = "/media/jrguezg/DATA/DATASETS"

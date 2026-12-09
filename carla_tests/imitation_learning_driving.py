@@ -63,9 +63,9 @@ class PilotNet(nn.Module):
 device = torch.device("cpu")
 
 model = PilotNet().to(device)
-model.load_state_dict(torch.load("../pytorch_files/TOWN01_3WEATHERS_ST_PILOTNET_045_25.pth", map_location=device))
-# model.load_state_dict(torch.load("../pytorch_files/TOWN01_1WEATHERS_ST_045.pth", map_location=device))
-# model.load_state_dict(torch.load("../pytorch_files/TOWN01_2WEATHERS_ST.pth", map_location=device))
+model.load_state_dict(torch.load("../pytorch_files/pilotnet/TOWN01_3WEATHERS_ST_PILOTNET_045_25/TOWN01_3WEATHERS_ST_PILOTNET_045_25.pth", map_location=device))
+# model.load_state_dict(torch.load("../pytorch_files/pilotnet/TOWN01_1WEATHERS_ST_045/TOWN01_1WEATHERS_ST_045.pth", map_location=device))
+# model.load_state_dict(torch.load("../pytorch_files/pilotnet/TOWN01_2WEATHERS_ST/TOWN01_2WEATHERS_ST.pth", map_location=device))
 model.eval()
 
 CROP_PCT = 0.45

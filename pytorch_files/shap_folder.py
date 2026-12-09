@@ -20,7 +20,7 @@ sys.path.insert(0, str((HERE / ".." / "carla_tests").resolve()))
 from pilot_common import build_transform, crop_sky, describe, load_checkpoint
 
 SEED = 123
-WEIGHT_PATH = str(HERE / "Fastvit_pth/TOWN01_2WEATHERS_ST_FASTVIT_045_DIVIDED_100_EPOCHS.pth")
+WEIGHT_PATH = str(HERE / "fastvit/TOWN01_2WEATHERS_ST_FASTVIT_045_DIVIDED_100_EPOCHS/TOWN01_2WEATHERS_ST_FASTVIT_045_DIVIDED_100_EPOCHS.pth")
 BATCH = 10 
 N_BACKGROUND = 64
 NSAMPLES = 200
